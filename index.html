@@ -94,9 +94,9 @@
       line-height: 1.6;
       background: #ffffff;
       color: #111111;
+      white-space: pre-wrap;
+      word-wrap: break-word;
     }
-    #readerView img { max-width: 100%; height: auto; }
-    #readerView a { color: #000000; text-decoration: underline; }
     .status-bar {
       font-size: 12px;
       color: #555555;
@@ -121,8 +121,8 @@
       <button onclick="changeFontSize(2)">A+</button>
     </div>
     <div class="row">
-      <button onclick="deleteAppCookies()">Cookies löschen</button>
-      <button onclick="clearBrowserData()">Daten löschen</button>
+      <button onclick="showCookieHelp()">Cookie-Info</button>
+      <button onclick="clearBrowserData()">App-Daten löschen</button>
       <button id="installBtn" class="primary" style="display:none;">Installieren</button>
     </div>
   </div>
@@ -193,28 +193,23 @@
     }
 
     if (currentMode === 'direct') {
-      statusEl.textContent = 'Lade Web-Ansicht: ' + url;
+      statusEl.textContent = 'Lade Web-Ansicht (setzt ggf. Cookies): ' + url;
       webFrame.src = url;
       applyFrameZoom();
     } else {
-      statusEl.textContent = 'Lade Text-Modus (Cookie-frei)...';
-      readerView.innerHTML = '<p>Lade Artikeltext...</p>';
+      statusEl.textContent = 'Extrahiere Artikeltext ohne Cookies...';
+      readerView.textContent = 'Lade Artikeltext...';
       try {
-        const proxyUrl = `https://allorigins.win{encodeURIComponent(url)}`;
+        // Nutzt Jina Reader API zum Umgehen von Cookie-Bannern & zum Laden ohne eigene Cookies
+        const proxyUrl = `https://jina.ai{url}`;
         const res = await fetch(proxyUrl);
-        const data = await res.json();
-        const parser = new DOMParser();
-        const doc = parser.parseFromString(data.contents, 'text/html');
+        if (!res.ok) throw new Error('Fehler beim Abruf');
+        const text = await res.text();
         
-        doc.querySelectorAll('script, style, nav, footer, iframe, aside').forEach(el => el.remove());
-        
-        const title = doc.querySelector('title')?.innerText || url;
-        const bodyContent = doc.body ? doc.body.innerHTML : 'Kein Inhalt gefunden.';
-        
-        readerView.innerHTML = `<h1>${title}</h1><hr>${bodyContent}`;
-        statusEl.textContent = 'Text-Modus (Keine Cookies gesetzt): ' + url;
+        readerView.textContent = text;
+        statusEl.textContent = 'Text-Modus (0 Cookies in Chrome gespeichert): ' + url;
       } catch (e) {
-        readerView.innerHTML = '<p>Fehler beim Laden im Text-Modus. Versuche oben den "Web"-Modus.</p>';
+        readerView.textContent = 'Fehler beim Laden im Text-Modus. Die Seite blockiert den Abruf – wechsle oben auf "Web".';
         statusEl.textContent = 'Fehler beim Text-Abruf.';
       }
     }
@@ -247,38 +242,16 @@
     webFrame.style.height = `${100 / scale}%`;
   }
 
-  async function deleteAppCookies() {
-    document.cookie.split(";").forEach((c) => {
-      document.cookie = c
-        .replace(/^ +/, "")
-        .replace(/=.*/, "=;expires=" + new Date(0).toUTCString() + ";path=/");
-    });
-
-    const currentUrl = urlInput.value.trim();
-    let domain = '';
-    try {
-      if (currentUrl) domain = new URL(currentUrl).hostname;
-    } catch (e) {}
-
-    if (navigator.clipboard) {
-      try {
-        await navigator.clipboard.writeText('chrome://settings/content/all');
-      } catch (e) {}
-    }
-
+  function showCookieHelp() {
     alert(
-      `Lokale App-Cookies wurden gelöscht.\n\n` +
-      `Hinweis zu Chrome:\n` +
-      `• Im standardmäßigen "Text-Modus" entstehen gar keine Cookies von fremden Seiten.\n` +
-      `• Falls du den "Web"-Modus genutzt hast, darf keine App fremde Cookies (${domain || 'Artikel-Seiten'}) direkt löschen.\n` +
-      `• Der Link "chrome://settings/content/all" wurde in deine Zwischenablage kopiert. Füge ihn in die Chrome-Adresszeile ein, um dort Webseiten-Cookies zu entfernen.`
+      `So verhinderst du Cookies dauerhaft:\n\n` +
+      `1. Im aktiven "Text-Modus" wird der Artikel über einen Server abgerufen – es werden GAR KEINE Cookies in deinem Chrome gespeichert.\n\n` +
+      `2. Falls du den "Web"-Modus nutzt, kann keine App fremde Cookies per Button löschen. Aktiviere stattdessen in den Chrome-Einstellungen unter "Website-Einstellungen -> Website-Daten auf dem Gerät" die Option "Daten löschen, wenn alle Fenster geschlossen werden".`
     );
-    statusEl.textContent = 'App-Cookies gelöscht. Chrome-Einstellungslink kopiert.';
   }
 
   async function clearBrowserData() {
     localStorage.removeItem('bsl_fontSize');
-    
     historyStack = [];
     historyIndex = -1;
     
@@ -292,12 +265,12 @@
     }
 
     webFrame.src = 'about:blank';
-    readerView.innerHTML = '';
+    readerView.textContent = '';
     urlInput.value = '';
     currentSize = 18;
     document.documentElement.style.setProperty('--font-size', '18px');
     applyFrameZoom();
-    statusEl.textContent = 'App-Daten gelöscht (RSS-Feeds blieben unberührt).';
+    statusEl.textContent = 'App-Daten gelöscht (RSS-Feeds blieben erhalten).';
   }
 
   if ('serviceWorker' in navigator) {
