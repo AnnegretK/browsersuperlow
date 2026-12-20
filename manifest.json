@@ -1,0 +1,33 @@
+{
+  "name": "Browser Super Low",
+  "short_name": "SuperLow",
+  "description": "Minimalistischer Webbrowser mit Text-Modus und Datenbereinigung",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    {
+      "src": "./icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "share_target": {
+    "action": "./index.html",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
+  "protocol_handlers": [
+    {
+      "protocol": "web+superlow",
+      "url": "./index.html?url=%s"
+    }
+  ]
+}
+
