@@ -39,6 +39,7 @@
       display: flex;
       gap: 5px;
       align-items: center;
+      flex-wrap: wrap;
     }
     input[type="text"] {
       flex: 1;
@@ -48,6 +49,7 @@
       background: #ffffff;
       color: #000000;
       font-size: 15px;
+      min-width: 150px;
     }
     button {
       padding: 8px 10px;
@@ -60,12 +62,7 @@
       font-size: 14px;
       white-space: nowrap;
     }
-    button.primary {
-      background: #000000;
-      color: #ffffff;
-      border-color: #000000;
-    }
-    button.active {
+    button.primary, button.active {
       background: #000000;
       color: #ffffff;
       border-color: #000000;
@@ -78,6 +75,7 @@
       background: #ffffff;
     }
     iframe {
+      display: none;
       width: 100%;
       height: 100%;
       border: none;
@@ -85,7 +83,7 @@
       transform-origin: 0 0;
     }
     #readerView {
-      display: none;
+      display: block;
       width: 100%;
       height: 100%;
       overflow-y: auto;
@@ -117,17 +115,18 @@
   </div>
   <div class="row" style="justify-content: space-between;">
     <div class="row">
-      <button id="modeDirectBtn" class="active" onclick="setMode('direct')">Web</button>
-      <button id="modeReaderBtn" onclick="setMode('reader')">Text-Modus</button>
+      <button id="modeDirectBtn" onclick="setMode('direct')">Web</button>
+      <button id="modeReaderBtn" class="active" onclick="setMode('reader')">Text-Modus (Ohne Cookies)</button>
       <button onclick="changeFontSize(-2)">A-</button>
       <button onclick="changeFontSize(2)">A+</button>
     </div>
     <div class="row">
+      <button onclick="deleteAppCookies()">Cookies löschen</button>
       <button onclick="clearBrowserData()">Daten löschen</button>
       <button id="installBtn" class="primary" style="display:none;">Installieren</button>
     </div>
   </div>
-  <div id="status" class="status-bar">Bereit – Browser Super Low</div>
+  <div id="status" class="status-bar">Bereit (Text-Modus aktiv) – Browser Super Low</div>
 </header>
 
 <div id="viewport">
@@ -137,7 +136,7 @@
 
 <script>
   let currentSize = parseInt(localStorage.getItem('bsl_fontSize')) || 18;
-  let currentMode = 'direct';
+  let currentMode = 'reader';
   let historyStack = [];
   let historyIndex = -1;
 
@@ -148,14 +147,13 @@
 
   document.documentElement.style.setProperty('--font-size', currentSize + 'px');
 
-  // Nur laden, wenn ein Link extern übergeben wurde; sonst komplett leer starten
   window.addEventListener('DOMContentLoaded', () => {
     const params = new URLSearchParams(window.location.search);
     const sharedUrl = params.get('url') || params.get('text');
     if (sharedUrl) {
       const match = sharedUrl.match(/https?:\/\/[^\s]+/);
       urlInput.value = match ? match[0] : sharedUrl;
-      navigate();
+      setMode('reader');
     }
   });
 
@@ -195,11 +193,11 @@
     }
 
     if (currentMode === 'direct') {
-      statusEl.textContent = 'Lade: ' + url;
+      statusEl.textContent = 'Lade Web-Ansicht: ' + url;
       webFrame.src = url;
       applyFrameZoom();
     } else {
-      statusEl.textContent = 'Lade Text-Modus...';
+      statusEl.textContent = 'Lade Text-Modus (Cookie-frei)...';
       readerView.innerHTML = '<p>Lade Artikeltext...</p>';
       try {
         const proxyUrl = `https://allorigins.win{encodeURIComponent(url)}`;
@@ -214,9 +212,9 @@
         const bodyContent = doc.body ? doc.body.innerHTML : 'Kein Inhalt gefunden.';
         
         readerView.innerHTML = `<h1>${title}</h1><hr>${bodyContent}`;
-        statusEl.textContent = 'Text-Modus: ' + url;
+        statusEl.textContent = 'Text-Modus (Keine Cookies gesetzt): ' + url;
       } catch (e) {
-        readerView.innerHTML = '<p>Fehler beim Laden im Text-Modus. Versuche den "Web"-Modus.</p>';
+        readerView.innerHTML = '<p>Fehler beim Laden im Text-Modus. Versuche oben den "Web"-Modus.</p>';
         statusEl.textContent = 'Fehler beim Text-Abruf.';
       }
     }
@@ -249,15 +247,48 @@
     webFrame.style.height = `${100 / scale}%`;
   }
 
+  async function deleteAppCookies() {
+    document.cookie.split(";").forEach((c) => {
+      document.cookie = c
+        .replace(/^ +/, "")
+        .replace(/=.*/, "=;expires=" + new Date(0).toUTCString() + ";path=/");
+    });
+
+    const currentUrl = urlInput.value.trim();
+    let domain = '';
+    try {
+      if (currentUrl) domain = new URL(currentUrl).hostname;
+    } catch (e) {}
+
+    if (navigator.clipboard) {
+      try {
+        await navigator.clipboard.writeText('chrome://settings/content/all');
+      } catch (e) {}
+    }
+
+    alert(
+      `Lokale App-Cookies wurden gelöscht.\n\n` +
+      `Hinweis zu Chrome:\n` +
+      `• Im standardmäßigen "Text-Modus" entstehen gar keine Cookies von fremden Seiten.\n` +
+      `• Falls du den "Web"-Modus genutzt hast, darf keine App fremde Cookies (${domain || 'Artikel-Seiten'}) direkt löschen.\n` +
+      `• Der Link "chrome://settings/content/all" wurde in deine Zwischenablage kopiert. Füge ihn in die Chrome-Adresszeile ein, um dort Webseiten-Cookies zu entfernen.`
+    );
+    statusEl.textContent = 'App-Cookies gelöscht. Chrome-Einstellungslink kopiert.';
+  }
+
   async function clearBrowserData() {
-    localStorage.clear();
-    sessionStorage.clear();
+    localStorage.removeItem('bsl_fontSize');
+    
     historyStack = [];
     historyIndex = -1;
     
     if ('caches' in window) {
       const names = await caches.keys();
-      await Promise.all(names.map(name => caches.delete(name)));
+      await Promise.all(
+        names
+          .filter(name => name.startsWith('bsl-browser'))
+          .map(name => caches.delete(name))
+      );
     }
 
     webFrame.src = 'about:blank';
@@ -266,7 +297,7 @@
     currentSize = 18;
     document.documentElement.style.setProperty('--font-size', '18px');
     applyFrameZoom();
-    statusEl.textContent = 'Alle Browserdaten und Caches wurden gelöscht.';
+    statusEl.textContent = 'App-Daten gelöscht (RSS-Feeds blieben unberührt).';
   }
 
   if ('serviceWorker' in navigator) {
